@@ -3813,6 +3813,8 @@ let graficaComposicion = null;
 let graficaHistoricoPatrimonio = null;
 let graficaHistorialItem = null;
 let graficaFlujo = null;
+let proyeccionFlujoItemsActuales = null;
+let proyeccionFlujoActivosActuales = 0;
 let cuentasInversionData = [];
 let accionesData = [];
 // Valores recomendados por default para quien nunca ha tocado "Editar
@@ -17184,6 +17186,11 @@ async function abrirFlujoEfectivo(){
 
     <div class="chart-caja">
       <h2 style="margin-top:0;">${t('flujo.saldo_liquido_proyectado')}</h2>
+      <div class="rango-botones" id="rango-proyeccion-flujo">
+        <button type="button" data-rango="30" onclick="cambiarRangoProyeccionFlujo('30')">30D</button>
+        <button type="button" data-rango="60" onclick="cambiarRangoProyeccionFlujo('60')">60D</button>
+        <button type="button" data-rango="90" onclick="cambiarRangoProyeccionFlujo('90')">90D</button>
+      </div>
       <canvas id="grafica-flujo" height="220"></canvas>
       <div class="aviso">${t('flujo.aviso_proyeccion')}</div>
     </div>
@@ -17208,19 +17215,41 @@ async function abrirFlujoEfectivo(){
   });
 }
 
-function construirSerieProyeccionLiquidez(items, activosLiquidos){
-  const itemsConFecha = items.filter(it => it.dia != null);
-  const maxDias = itemsConFecha.length > 0 ? Math.max(...itemsConFecha.map(it => it.diasFaltan)) : 14;
-  const horizonte = Math.min(45, Math.max(14, maxDias + 3));
+// horizonteDias viene del selector 30D/60D/90D (cambiarRangoProyeccionFlujo).
+// Antes el horizonte se auto-calculaba (14-45 días) y cada ítem solo
+// aparecía una vez (su "próxima ocurrencia"), lo cual bastaba porque la
+// ventana nunca pasaba de un mes y pico. Al dejar que el usuario pida
+// 60 o 90 días, un pago o ingreso mensual puede caer dos o tres veces
+// dentro de esa ventana -- por eso aquí ya no se usa it.diasFaltan
+// directamente, sino que se recorren las ocurrencias mes a mes de cada
+// ítem (mismo día del mes) hasta cubrir todo el horizonte. Los ingresos
+// no mensuales (anual/semestral) solo cuentan en los meses que les
+// toca, usando la misma mesesDePagoIngreso() que ya filtra eso en
+// calcularFlujoEfectivo().
+function construirSerieProyeccionLiquidez(items, activosLiquidos, horizonteDias){
+  const horizonte = horizonteDias || 30;
+  const hoy = new Date();
+  hoy.setHours(0, 0, 0, 0);
 
   const deltaPorDia = {};
-  itemsConFecha.forEach(it => {
+  items.filter(it => it.dia != null).forEach(it => {
     // Mismo motivo que en simularEscenarioFlujo(): 'corte' no mueve dinero.
     const signo = it.tipo === 'ingreso' ? 1 : (it.tipo === 'corte' ? 0 : -1);
-    deltaPorDia[it.diasFaltan] = (deltaPorDia[it.diasFaltan] || 0) + signo * it.monto;
+    if(signo === 0) return;
+    const mesesPermitidos = it.tipo === 'ingreso' ? mesesDePagoIngreso(it.ref) : null;
+    let cursor = new Date(hoy.getFullYear(), hoy.getMonth(), it.dia);
+    if(cursor < hoy) cursor = new Date(cursor.getFullYear(), cursor.getMonth() + 1, it.dia);
+    while(true){
+      const dias = Math.round((cursor - hoy) / 86400000);
+      if(dias > horizonte) break;
+      const mesOcurrencia = cursor.getMonth() + 1;
+      if(mesesPermitidos == null || mesesPermitidos.includes(mesOcurrencia)){
+        deltaPorDia[dias] = (deltaPorDia[dias] || 0) + signo * it.monto;
+      }
+      cursor = new Date(cursor.getFullYear(), cursor.getMonth() + 1, it.dia);
+    }
   });
 
-  const hoy = new Date();
   const labels = [];
   const data = [];
   let saldo = activosLiquidos;
@@ -17234,9 +17263,28 @@ function construirSerieProyeccionLiquidez(items, activosLiquidos){
   return { labels, data };
 }
 
+function cambiarRangoProyeccionFlujo(rango){
+  localStorage.setItem('pro_rango_proyeccion_flujo', rango);
+  aplicarRangoProyeccionFlujo(rango);
+}
+
+function aplicarRangoProyeccionFlujo(rango){
+  document.querySelectorAll('#rango-proyeccion-flujo button').forEach(b => b.classList.toggle('activo', b.dataset.rango === rango));
+  if(proyeccionFlujoItemsActuales == null) return;
+  dibujarGraficaFlujo(proyeccionFlujoItemsActuales, proyeccionFlujoActivosActuales, Number(rango));
+}
+
 function renderProyeccionLiquidez(items, activosLiquidos){
+  proyeccionFlujoItemsActuales = items;
+  proyeccionFlujoActivosActuales = activosLiquidos;
+  const rango = localStorage.getItem('pro_rango_proyeccion_flujo') || '30';
+  document.querySelectorAll('#rango-proyeccion-flujo button').forEach(b => b.classList.toggle('activo', b.dataset.rango === rango));
+  dibujarGraficaFlujo(items, activosLiquidos, Number(rango));
+}
+
+function dibujarGraficaFlujo(items, activosLiquidos, horizonteDias){
   if(graficaFlujo) graficaFlujo.destroy();
-  const { labels, data } = construirSerieProyeccionLiquidez(items, activosLiquidos);
+  const { labels, data } = construirSerieProyeccionLiquidez(items, activosLiquidos, horizonteDias);
   const ctx = document.getElementById('grafica-flujo');
   graficaFlujo = new Chart(ctx, {
     type: 'line',
