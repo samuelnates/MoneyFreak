@@ -517,6 +517,17 @@ Deno.serve(async (req) => {
     // nota de privacidad en la parte 40 de CONTEXTO_PROYECTO.md.
     const detalleUsuarios = usuarios.map((u) => {
       const pref = preferenciasPorUsuario[u.id];
+      // Mismas 3 señales y mismo umbral que usoReal (arriba) -- para que
+      // "activo real" signifique lo mismo en toda la pantalla de admin, en
+      // vez de inventar un segundo criterio aquí. A diferencia de
+      // usuariosActivosRealesLista (que solo guarda a quien ya califica),
+      // aquí se calcula para TODOS -- es justo lo que pidió el usuario:
+      // poder verlo por persona en la tabla de Usuarios, no solo el
+      // conteo global.
+      const consultaApp = (diasConsultaPorUsuario30d[u.id]?.size || 0) >= DIAS_MINIMOS_CONSULTA;
+      const hablaConFreaky = (msFreakyPorUsuario30d[u.id] || 0) >= MS_MINIMOS_FREAKY;
+      const registraGastos = (diasConGastoPorUsuario30d[u.id]?.size || 0) >= DIAS_MINIMOS_GASTOS;
+      const señalesActivo = [consultaApp, hablaConFreaky, registraGastos].filter(Boolean).length;
       return {
         id: u.id,
         correo: u.email ?? null,
@@ -526,6 +537,10 @@ Deno.serve(async (req) => {
         // banned_until en el futuro lejano (ver DURACION_BAN_PERMANENTE en
         // admin-usuarios) = suspendida; null o una fecha ya pasada = activa.
         suspendida: !!u.banned_until && new Date(u.banned_until).getTime() > Date.now(),
+        activoReal: señalesActivo >= SEÑALES_MINIMAS_ACTIVO_REAL,
+        consultaApp,
+        hablaConFreaky,
+        registraGastos,
         cuentas: conteoPorTablaPorUsuario.cuentas?.[u.id] || 0,
         gastos: conteoPorTablaPorUsuario.gastos?.[u.id] || 0,
         ingresos: conteoPorTablaPorUsuario.ingresos?.[u.id] || 0,

@@ -577,8 +577,12 @@
 
     <div class="seccion-admin oculto" id="seccion-usuarios">
     <h2>Usuarios</h2>
-    <div class="caja" style="margin-bottom:8px;">
-      <input type="text" id="input-buscar-usuario" placeholder="Buscar por correo…" style="width:100%;padding:10px 12px;border-radius:8px;border:1px solid var(--borde);background:var(--bg);color:var(--texto);font-family:var(--sans);font-size:13px;">
+    <div class="caja" style="margin-bottom:8px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+      <input type="text" id="input-buscar-usuario" placeholder="Buscar por correo…" style="flex:1;min-width:200px;padding:10px 12px;border-radius:8px;border:1px solid var(--borde);background:var(--bg);color:var(--texto);font-family:var(--sans);font-size:13px;">
+      <label style="display:flex;align-items:center;gap:6px;font-size:13px;color:var(--texto-tenue);white-space:nowrap;cursor:pointer;">
+        <input type="checkbox" id="chk-solo-activos-reales">
+        Solo activos reales
+      </label>
     </div>
     <div class="caja">
       <div class="tabla-scroll">
@@ -589,13 +593,14 @@
             <th class="th-orden" data-campo="fechaAlta">Alta</th>
             <th class="th-orden" data-campo="ultimoLogin">Último login</th>
             <th>Entra con</th>
+            <th class="th-orden" data-campo="activoReal">Activo real</th>
           </tr>
         </thead>
         <tbody id="tabla-usuarios"></tbody>
       </table>
       </div>
     </div>
-    <div class="tarjeta-sub" style="margin:8px 0 24px;">Clic en un usuario para ver su detalle (encabezados con clic para ordenar). El detalle nunca incluye montos ni datos financieros reales — solo conteos y preferencias.</div>
+    <div class="tarjeta-sub" style="margin:8px 0 24px;">Clic en un usuario para ver su detalle (encabezados con clic para ordenar). "Activo real" usa el mismo criterio que el KPI de arriba: al menos 2 de 3 señales en los últimos 30 días (abrir la app varios días, hablar con Freaky, o registrar gastos varios días). El detalle nunca incluye montos ni datos financieros reales — solo conteos y preferencias.</div>
 
     </div>
 
@@ -1261,15 +1266,19 @@ let ordenUsuarios = { campo: 'fechaAlta', asc: false };
 
 function pintarTablaUsuarios(){
   const filtro = document.getElementById('input-buscar-usuario').value.trim().toLowerCase();
+  const soloActivosReales = document.getElementById('chk-solo-activos-reales').checked;
   const campo = ordenUsuarios.campo;
-  const filtrados = usuariosDetalleGlobal.filter(u => !filtro || (u.correo || '').toLowerCase().includes(filtro));
+  const filtrados = usuariosDetalleGlobal.filter(u =>
+    (!filtro || (u.correo || '').toLowerCase().includes(filtro)) &&
+    (!soloActivosReales || u.activoReal)
+  );
   filtrados.sort((a, b) => {
     const cmp = String(a[campo] || '').localeCompare(String(b[campo] || ''));
     return ordenUsuarios.asc ? cmp : -cmp;
   });
   const tbody = document.getElementById('tabla-usuarios');
   if(!filtrados.length){
-    tbody.innerHTML = '<tr><td colspan="4" class="tarjeta-sub">Sin resultados.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="5" class="tarjeta-sub">Sin resultados.</td></tr>';
     return;
   }
   tbody.innerHTML = filtrados.map(u => `
@@ -1278,6 +1287,7 @@ function pintarTablaUsuarios(){
       <td>${formatoFechaHora(u.fechaAlta)}</td>
       <td>${formatoFechaHora(u.ultimoLogin)}</td>
       <td>${ETIQUETAS_PROVEEDOR[u.proveedor] || u.proveedor || '—'}</td>
+      <td>${u.activoReal ? '<span style="color:var(--acento);font-weight:600;">Sí</span>' : '<span style="color:var(--texto-tenue);">No</span>'}</td>
     </tr>
   `).join('');
   tbody.querySelectorAll('.fila-usuario').forEach(fila => {
@@ -1298,9 +1308,13 @@ function toggleDetalleUsuario(fila){
   const tr = document.createElement('tr');
   tr.className = 'fila-detalle';
   const celda = document.createElement('td');
-  celda.colSpan = 4;
+  celda.colSpan = 5;
   celda.style.background = 'var(--bg)';
   celda.innerHTML = `<div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(120px, 1fr));gap:10px;padding:6px 0;font-size:12px;">
+    ${campoDetalle('Activo real', u.activoReal ? '<span style="color:var(--acento);">Sí</span>' : '<span style="color:var(--texto-tenue);">No</span>')}
+    ${campoDetalle('Abre la app seguido', u.consultaApp ? 'Sí' : 'No')}
+    ${campoDetalle('Habla con Freaky', u.hablaConFreaky ? 'Sí' : 'No')}
+    ${campoDetalle('Registra gastos seguido', u.registraGastos ? 'Sí' : 'No')}
     ${campoDetalle('Cuentas', formatoNumero(u.cuentas))}
     ${campoDetalle('Gastos', formatoNumero(u.gastos))}
     ${campoDetalle('Ingresos', formatoNumero(u.ingresos))}
@@ -2196,6 +2210,7 @@ async function eliminarMovimientoNegocio(id){
 
 function inicializarInteraccionesUsuarios(){
   document.getElementById('input-buscar-usuario').addEventListener('input', pintarTablaUsuarios);
+  document.getElementById('chk-solo-activos-reales').addEventListener('change', pintarTablaUsuarios);
   document.querySelectorAll('.th-orden').forEach(th => {
     th.style.cursor = 'pointer';
     th.addEventListener('click', () => {
